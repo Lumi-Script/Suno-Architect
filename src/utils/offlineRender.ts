@@ -1,4 +1,4 @@
-import { Qt6Style } from '../types';
+import { Qt6Style, VisualizerQualitySettings } from '../types';
 
 const MAX_FRAMES_IN_FLIGHT = 10;
 let framesInFlight = 0;
@@ -15,15 +15,16 @@ export const performOfflineRender = async (
         videoBitrateMode: 'constant' | 'variable';
         fps: number;
         title: string;
-                visualMode: 'cover' | 'qt6';
+        visualMode: 'cover' | 'qt6';
         qt6Style: Qt6Style;
         customVideo?: HTMLVideoElement | null;
         customBgType?: 'image' | 'video';
-                        exportFormat?: 'mp4' | 'webm';
+        exportFormat?: 'mp4' | 'webm';
         colorSpaceFix?: boolean;
+        qualitySettings?: VisualizerQualitySettings;
     },
     onProgress: (progress: number) => void,
-    onRenderFrame: (ctx: CanvasRenderingContext2D, time: number, data: Uint8Array | Float32Array) => void
+    onRenderFrame: (ctx: CanvasRenderingContext2D, time: number, data: Uint8Array | Float32Array, frameDeltaSec?: number) => void
 ) => {
     return new Promise<void>(async (resolve, reject) => {
         try {
@@ -166,6 +167,8 @@ export const performOfflineRender = async (
             await workerReadyPromise;
 
             let frameIndex = 0;
+            const keyframeIntervalSec = config.qualitySettings?.keyframeIntervalSec ?? 2;
+            const keyframeFrameStep = Math.max(1, Math.round(fps * keyframeIntervalSec));
 
             const processFrame = async () => {
                 const t = frameIndex / fps;
@@ -185,7 +188,7 @@ export const performOfflineRender = async (
                     analyser.getByteFrequencyData(freqData);
                 }
 
-                onRenderFrame(renderCtx, t, freqData);
+                onRenderFrame(renderCtx, t, freqData, 1 / fps);
                 previewCtx.drawImage(renderCanvas, 0, 0);
 
                 const bitmap = renderCanvas.transferToImageBitmap();
@@ -195,7 +198,7 @@ export const performOfflineRender = async (
                     type: 'ENCODE_FRAME',
                     bitmap,
                     time: t,
-                    keyFrame: frameIndex % (fps * 2) === 0
+                    keyFrame: frameIndex % keyframeFrameStep === 0
                 }, [bitmap]);
 
                 frameIndex++;

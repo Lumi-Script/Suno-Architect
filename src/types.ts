@@ -143,4 +143,19 @@ export type ViewMode = 'generator' | 'history' | 'visualizer';
 
 export type Qt6Style = 'wave' | 'bars' | 'circle' | 'circular-wave';
 
+export type Vp9Profile = 'standard' | '10bit' | '444' | '10bit444';
+export type EncoderMode = 'auto' | 'software' | 'hardware';
+export type FadeCurve = 'classic' | 'smoothstep';
+export type TextEdgeContrast = 'none' | 'subtle' | 'strong';
+
+export interface VisualizerQualitySettings {
+  vp9Profile: Vp9Profile;
+  encoderMode: EncoderMode;
+  keyframeIntervalSec: number;
+  fadeCurve: FadeCurve;
+  crispTextScaling: boolean;
+  textEdgeContrast: TextEdgeContrast;
+  timeNormalizedScroll: boolean;
+}
+
 export type VertexPriority = 'priority' | 'standard' | 'flex';

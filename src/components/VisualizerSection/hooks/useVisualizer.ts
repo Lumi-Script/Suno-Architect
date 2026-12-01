@@ -1,12 +1,22 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { SunoClip, AlignedWord, Qt6Style } from '../../../types';
+import { SunoClip, AlignedWord, Qt6Style, VisualizerQualitySettings } from '../../../types';
 import { getLyricAlignment, getSunoClip } from '../../../services/sunoApi';
 import { ASPECT_RATIOS, VISUALIZER_FONTS } from '../../../constants';
 import { drawCover, drawQt6Visualizer, drawScrollingLyrics, formatTime } from '../../../utils/visualizer';
 import { groupLyricsByLines, matchWordsToPrompt, groupWordsByTiming, stripMetaTags, getCleanAlignedWords, alignSyllablesToPrompt, sanitizeAlignedLyrics } from '../../../utils/lyrics';
 import { performOfflineRender } from '../../../utils/offlineRender';
 import { suggestVisualizerSettings } from '../../../services/geminiService';
+
+export const DEFAULT_QUALITY_SETTINGS: VisualizerQualitySettings = {
+    vp9Profile: 'standard',
+    encoderMode: 'auto',
+    keyframeIntervalSec: 1,
+    fadeCurve: 'smoothstep',
+    crispTextScaling: true,
+    textEdgeContrast: 'subtle',
+    timeNormalizedScroll: true,
+};
 
 export const useVisualizer = (
     history: SunoClip[],
@@ -28,8 +38,13 @@ export const useVisualizer = (
     const [fps, setFps] = useState<number>(30);
     const [videoBitrate, setVideoBitrate] = useState(5000000);
         const [videoBitrateMode, setVideoBitrateMode] = useState<'constant' | 'variable'>('variable');
-            const [exportFormat, setExportFormat] = useState<'mp4' | 'webm'>('mp4');
+    const [exportFormat, setExportFormat] = useState<'mp4' | 'webm'>('mp4');
     const [colorSpaceFix, setColorSpaceFix] = useState<boolean>(true);
+    const [qualitySettings, setQualitySettings] = useState<VisualizerQualitySettings>(DEFAULT_QUALITY_SETTINGS);
+
+    const resetQualitySettings = useCallback(() => {
+        setQualitySettings(DEFAULT_QUALITY_SETTINGS);
+    }, []);
     
     const [imgSrc, setImgSrc] = useState<string>('');
 
@@ -118,6 +133,7 @@ export const useVisualizer = (
 
     // Smoothing Refs
     const smoothLineIdxRef = useRef(0);
+    const lastPreviewFrameMsRef = useRef<number | null>(null);
     
     // Rendering State
     const [isRendering, setIsRendering] = useState(false);
@@ -472,7 +488,15 @@ export const useVisualizer = (
     }, []);
 
     // --- DRAWING LOGIC ---
-        const renderFrame = (ctx: CanvasRenderingContext2D, width: number, height: number, time: number, data?: Uint8Array | Float32Array, isOffline = false) => {
+    const renderFrame = (
+        ctx: CanvasRenderingContext2D,
+        width: number,
+        height: number,
+        time: number,
+        data?: Uint8Array | Float32Array,
+        isOffline = false,
+        frameDeltaSec?: number
+    ) => {
         // Determine current colors based on time for background/visualizer
         let currentActiveColor = activeColor;
         // Find the last event that happened before or at current time
@@ -541,7 +565,9 @@ export const useVisualizer = (
             smoothingFactor,
             verticalOffset,
             aspectRatio,
-            colorEvents
+            colorEvents,
+            quality: qualitySettings,
+            frameDeltaSec
         });
 
         // Title & Progress Bar
@@ -563,20 +589,26 @@ export const useVisualizer = (
         }
 
         if (!isRendering && audioRef.current && canvas && ctx) {
+            const now = performance.now();
+            const dt = lastPreviewFrameMsRef.current !== null ? (now - lastPreviewFrameMsRef.current) / 1000 : 1 / 60;
+            lastPreviewFrameMsRef.current = now;
+
             const dims = ASPECT_RATIOS[aspectRatio];
-            renderFrame(ctx, dims.width, dims.height, audioRef.current.currentTime);
+            renderFrame(ctx, dims.width, dims.height, audioRef.current.currentTime, undefined, false, dt);
             setProgress(audioRef.current.currentTime);
             requestRef.current = requestAnimationFrame(animate);
         }
-    }, [isRendering, customBg, aspectRatio, clipData, duration, activeColor, inactiveColor, inactiveOpacity, fontFamily, smoothingFactor, verticalOffset, qt6Style, qt6BarCount, qt6Sensitivity, visualMode, lines, colorEvents, coverX, coverY]);
+    }, [isRendering, customBg, aspectRatio, clipData, duration, activeColor, inactiveColor, inactiveOpacity, fontFamily, smoothingFactor, verticalOffset, qt6Style, qt6BarCount, qt6Sensitivity, visualMode, lines, colorEvents, coverX, coverY, qualitySettings]);
 
     useEffect(() => {
         if (selectedClipId && !isRendering) {
             if (requestRef.current) cancelAnimationFrame(requestRef.current);
+            lastPreviewFrameMsRef.current = null;
             requestRef.current = requestAnimationFrame(animate);
         }
         return () => {
             if (requestRef.current) cancelAnimationFrame(requestRef.current);
+            lastPreviewFrameMsRef.current = null;
         };
     }, [selectedClipId, animate, isRendering]);
 
@@ -611,13 +643,14 @@ export const useVisualizer = (
                     visualMode,
                     qt6Style,
                     customVideo: customVideoRef.current,
-                                        customBgType: customBg?.type,
-                                                            exportFormat,
-                    colorSpaceFix
+                    customBgType: customBg?.type,
+                    exportFormat,
+                    colorSpaceFix,
+                    qualitySettings
                 },
                 setRenderProgress,
-                (ctx, time, data) => {
-                                          renderFrame(ctx, ASPECT_RATIOS[aspectRatio].width, ASPECT_RATIOS[aspectRatio].height, time, data, true);
+                (ctx, time, data, frameDeltaSec) => {
+                    renderFrame(ctx, ASPECT_RATIOS[aspectRatio].width, ASPECT_RATIOS[aspectRatio].height, time, data, true, frameDeltaSec);
                     
                     // Calculate Speed
                     const now = performance.now();
@@ -686,6 +719,7 @@ export const useVisualizer = (
                         state: {
             exportFormat,
             colorSpaceFix,
+            qualitySettings,
             fps,
             selectedClipId, manualId, aspectRatio, visualMode, customBg, customAudio,
             audioBitrate, videoBitrate, videoBitrateMode, imgSrc, activeColor, inactiveColor, inactiveOpacity, fontFamily,
@@ -698,6 +732,7 @@ export const useVisualizer = (
                                 setters: {
             setExportFormat,
             setColorSpaceFix,
+            setQualitySettings,
             setFps: handleSetFps,
             setSelectedClipId, setManualId, setAspectRatio, setVisualMode, setCustomBg, setCustomAudio,
             setAudioBitrate, setVideoBitrate, setVideoBitrateMode, setImgSrc, setActiveColor, setInactiveColor, setInactiveOpacity, setFontFamily,
@@ -712,7 +747,7 @@ export const useVisualizer = (
         handlers: {
             handleManualLoad, handleFileUpload, handleAudioUpload, handleApplyLyrics, handleRefreshAlignment,
             handleSmartGroup, handleSeek, togglePlay, startOfflineRender, handleImageError, setDuration,
-            handleAiSuggest, resetCoverPosition
+            handleAiSuggest, resetCoverPosition, resetQualitySettings
         }
     };
 };

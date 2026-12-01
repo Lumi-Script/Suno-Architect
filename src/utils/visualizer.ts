@@ -1,5 +1,5 @@
 
-import { AlignedWord, Qt6Style } from '../types';
+import { AlignedWord, Qt6Style, VisualizerQualitySettings } from '../types';
 
 export const hexToRgba = (hex: string, alpha: number) => {
     let c: any;
@@ -289,9 +289,16 @@ export const drawScrollingLyrics = (
         verticalOffset: number;
         aspectRatio: string;
         colorEvents?: any[];
+        quality?: Partial<VisualizerQualitySettings>;
+        frameDeltaSec?: number;
     }
 ) => {
     if (lines.length === 0) return;
+
+    const fadeCurve = settings.quality?.fadeCurve ?? 'classic';
+    const crispTextScaling = settings.quality?.crispTextScaling ?? false;
+    const textEdgeContrast = settings.quality?.textEdgeContrast ?? 'none';
+    const timeNormalizedScroll = settings.quality?.timeNormalizedScroll ?? false;
     
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -323,7 +330,13 @@ export const drawScrollingLyrics = (
             currentLineRef.current = activeLineIdx;
         } else {
             const factor = settings.smoothingFactor;
-            currentLineRef.current += diff * factor;
+            if (timeNormalizedScroll && settings.frameDeltaSec && settings.frameDeltaSec > 0) {
+                const clampedDt = Math.min(settings.frameDeltaSec, 0.1);
+                const normalizedFactor = 1 - Math.pow(1 - Math.min(factor, 0.999), clampedDt * 60);
+                currentLineRef.current += diff * normalizedFactor;
+            } else {
+                currentLineRef.current += diff * factor;
+            }
         }
     }
 
@@ -347,7 +360,7 @@ export const drawScrollingLyrics = (
         
         ctx.font = `bold ${fontSize}px ${settings.fontFamily}`;
         const lineHeight = fontSize * 1.3;
-        const maxW = width * 0.85;
+        const maxW = crispTextScaling ? (width * 0.85) / 1.2 : width * 0.85;
 
         const wordsWithLayout = line.map((w, idx) => {
             let renderText = w.word;
@@ -386,10 +399,17 @@ export const drawScrollingLyrics = (
     for (let i = baseIdx - 2; i <= baseIdx + 3; i++) {
         if (i >= 0 && i < lines.length) {
             const dist = Math.abs(i - renderCenterIdx);
-            const scale = Math.max(0.6, 1.2 - (dist * 0.3)); 
-            const opacity = Math.max(0.1, 1 - (dist * 0.5));
+            const scale = Math.max(0.6, 1.2 - (dist * 0.3));
+            let opacity: number;
+            if (fadeCurve === 'smoothstep') {
+                const t = Math.min(1, dist / 1.85);
+                opacity = 1 - (t * t * (3 - 2 * t));
+                if (opacity <= 0.01 && i !== activeLineIdx) continue;
+            } else {
+                opacity = Math.max(0.1, 1 - (dist * 0.5));
+            }
             
-            const layout = getLayout(i, scale);
+            const layout = getLayout(i, crispTextScaling ? 1.0 : scale);
             if (layout) {
                 visibleLines.push({ index: i, layout, scale, opacity });
             }
@@ -433,13 +453,21 @@ export const drawScrollingLyrics = (
         }
 
         const drawY = centerY - pixelOffset + yOffset;
+        const baseY = crispTextScaling ? 0 : drawY;
+        const baseCenterX = crispTextScaling ? 0 : width / 2;
+
+        if (crispTextScaling) {
+            ctx.save();
+            ctx.translate(width / 2, drawY);
+            ctx.scale(item.scale, item.scale);
+        }
         
         ctx.font = `bold ${item.layout.fontSize}px ${settings.fontFamily}`;
-        const startTextY = drawY - ((item.layout.rows.length - 1) * item.layout.lineHeight) / 2;
+        const startTextY = baseY - ((item.layout.rows.length - 1) * item.layout.lineHeight) / 2;
 
         item.layout.rows.forEach((row: any, rowIdx: number) => {
             const rowY = startTextY + (rowIdx * item.layout.lineHeight);
-            let currentX = (width - row.width) / 2;
+            let currentX = baseCenterX - (row.width / 2);
 
             row.words.forEach((w: any) => {
                 const isWordActive = time >= w.start_s && time <= w.end_s;
@@ -459,28 +487,53 @@ export const drawScrollingLyrics = (
                     }
                 }
 
+                let effectiveAlpha = 1;
                 if (isLineActive) {
                     if (isWordActive) {
                         ctx.fillStyle = wordActiveColor;
                         ctx.shadowColor = wordActiveColor; 
                         ctx.shadowBlur = 25 * resScale;
+                        effectiveAlpha = 1;
                     } else if (isWordPast) {
-                        ctx.fillStyle = hexToRgba(wordInactiveColor, 0.9);
+                        effectiveAlpha = 0.9;
+                        ctx.fillStyle = hexToRgba(wordInactiveColor, effectiveAlpha);
                         ctx.shadowBlur = 0;
                     } else {
-                        ctx.fillStyle = hexToRgba(wordInactiveColor, settings.inactiveOpacity);
+                        effectiveAlpha = settings.inactiveOpacity;
+                        ctx.fillStyle = hexToRgba(wordInactiveColor, effectiveAlpha);
                         ctx.shadowBlur = 0;
                     }
                 } else {
-                    ctx.fillStyle = hexToRgba(wordInactiveColor, item.opacity * settings.inactiveOpacity);
+                    effectiveAlpha = item.opacity * settings.inactiveOpacity;
+                    if (fadeCurve === 'smoothstep' && effectiveAlpha < 0.02) {
+                        currentX += w.width;
+                        return;
+                    }
+                    ctx.fillStyle = hexToRgba(wordInactiveColor, effectiveAlpha);
                     ctx.shadowBlur = 0;
                 }
 
                 ctx.textAlign = 'left';
+                if (textEdgeContrast !== 'none') {
+                    const strokeAlpha = effectiveAlpha * (textEdgeContrast === 'strong' ? 0.75 : 0.45);
+                    if (strokeAlpha >= 0.02) {
+                        ctx.save();
+                        ctx.shadowBlur = 0;
+                        ctx.lineJoin = 'round';
+                        ctx.miterLimit = 2;
+                        ctx.lineWidth = (textEdgeContrast === 'strong' ? 5 : 3) * resScale;
+                        ctx.strokeStyle = `rgba(0,0,0,${strokeAlpha})`;
+                        ctx.strokeText(w.renderText, currentX, rowY);
+                        ctx.restore();
+                    }
+                }
                 ctx.fillText(w.renderText, currentX, rowY);
                 currentX += w.width;
             });
         });
         ctx.shadowBlur = 0;
+        if (crispTextScaling) {
+            ctx.restore();
+        }
     });
 };

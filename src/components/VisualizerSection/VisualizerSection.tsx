@@ -14,6 +14,7 @@ import ActionButtons from './subcomponents/ActionButtons';
 import CanvasPreview from './subcomponents/CanvasPreview';
 import PlaybackControls from './subcomponents/PlaybackControls';
 import ColorEventsManager from './subcomponents/ColorEventsManager';
+import QualitySettingsPanel from './subcomponents/QualitySettingsPanel';
 
 interface VisualizerSectionProps {
   history: SunoClip[];
@@ -182,8 +183,16 @@ const VisualizerSection: React.FC<VisualizerSectionProps> = ({
                             setters.setVideoBitrate(5000000);
                             setters.setVideoBitrateMode('variable');
                             setters.setFps(30);
+                            handlers.resetQualitySettings();
                         }}
                         onAiSuggest={handlers.handleAiSuggest}
+                     />
+
+                     <QualitySettingsPanel
+                        qualitySettings={state.qualitySettings}
+                        onChange={setters.setQualitySettings}
+                        onReset={handlers.resetQualitySettings}
+                        exportFormat={state.exportFormat}
                      />
 
                      <ColorEventsManager 
