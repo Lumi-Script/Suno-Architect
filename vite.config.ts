@@ -8,8 +8,7 @@ export default defineConfig(({ mode }) => {
           react(),
           tailwindcss(),
       ],
-      server: {
-          
+      server: {          
           proxy: {
               '/api': {
                   target: 'https://studio-api.prod.suno.com',
