@@ -4,7 +4,42 @@ import { getSunoClip, getSunoFeed, mapSunoClip } from '../../services/sunoApi';
 import HistoryToolbar from './HistoryToolbar';
 import HistoryCard from './HistoryCard';
 import DetailsModal from './DetailsModal';
-import { stripMetaTags } from '../../utils/lyrics';
+
+const matchesClipTitle = (clip: SunoClip, query: string): boolean => {
+    const q = query.trim().toLowerCase();
+    if (!q) return false;
+    return [clip.title, clip.originalData?.title].some(
+        field => typeof field === 'string' && field.toLowerCase().includes(q)
+    );
+};
+
+const matchesClipMetadata = (clip: SunoClip, query: string): boolean => {
+    const q = query.trim().toLowerCase();
+    if (!q) return false;
+
+    const avgBpm = clip.metadata?.avg_bpm;
+    const bpmText = typeof avgBpm === 'number'
+        ? `${Math.round(avgBpm)} ${avgBpm.toFixed(1)} bpm`
+        : undefined;
+
+    const fields: Array<string | undefined | null> = [
+        clip.model_name,
+        clip.metadata?.tags,
+        clip.metadata?.prompt,
+        clip.metadata?.negative_tags,
+        clip.metadata?.key,
+        clip.metadata?.key?.replace(/_/g, ' '),
+        bpmText,
+        clip.originalData?.style,
+        clip.originalData?.excludeStyles,
+        clip.originalData?.advancedParams,
+        clip.originalData?.vocalGender,
+        clip.originalData?.lyricsWithTags,
+        clip.originalData?.lyricsAlone,
+    ];
+
+    return fields.some(field => typeof field === 'string' && field.toLowerCase().includes(q));
+};
 
 interface HistorySectionProps {
   history: SunoClip[];
@@ -41,8 +76,11 @@ const HistorySection: React.FC<HistorySectionProps> = ({
   
   // Search & Filter State
   const [searchText, setSearchText] = useState('');
+  const [submittedSearch, setSubmittedSearch] = useState('');
+  const [searchMetadata, setSearchMetadata] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<SunoClip[] | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [limit, setLimit] = useState<number | 'all'>(50);
 
   // Sorting state
@@ -146,27 +184,51 @@ const HistorySection: React.FC<HistorySectionProps> = ({
 
   const isDraft = (clip: SunoClip) => clip.id.startsWith('draft_') || clip.workspaceId === 'drafts';
 
+  const handleSearchTextChange = (text: string) => {
+      setSearchText(text);
+      if (searchError) setSearchError(null);
+      if (!text.trim()) {
+          setSearchResults(null);
+          setSubmittedSearch('');
+      }
+  };
+
   const handleSearchOrImport = async () => {
       if (!searchText.trim()) return;
-      if (!sunoCookie) {
-          alert("Please connect Suno API in settings to search or import.");
-          return;
-      }
-      
-      setIsSearching(true);
+      setSearchError(null);
       const input = searchText.trim();
       
       // UUID Check for Direct Import
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input);
 
+      if (isUUID && !sunoCookie) {
+          setSearchError("Please connect Suno API in settings to import by UUID.");
+          return;
+      }
+
+      if (!isUUID && !sunoCookie && !searchMetadata) {
+          setSearchError("Please connect Suno API in settings to search Suno, or enable 'Search metadata' to search your cached library.");
+          return;
+      }
+
+      // Local-only cached metadata/title search when offline or in Drafts workspace
+      if (!isUUID && searchMetadata && (!sunoCookie || selectedWorkspaceId === 'drafts')) {
+          setSubmittedSearch(input);
+          setSearchResults([]);
+          return;
+      }
+      
+      setIsSearching(true);
+
       try {
           if (isUUID) {
               // Direct Import
-              const data = await getSunoClip(input, sunoCookie);
+              const data = await getSunoClip(input, sunoCookie!);
               if (data) {
                   const targetWs = targetWorkspaceId || (selectedWorkspaceId !== 'all' ? selectedWorkspaceId : 'default');
                   const clip = mapSunoClip(data, targetWs);
                   onAddClip(clip);
+                  setSubmittedSearch(input);
                   setSearchResults([clip]);
               }
           } else {
@@ -181,7 +243,7 @@ const HistorySection: React.FC<HistorySectionProps> = ({
                   while (true) {
                       try {
                           return await getSunoFeed(
-                              sunoCookie, 
+                              sunoCookie!, 
                               limitVal, 
                               cursorVal, 
                               input,
@@ -229,12 +291,19 @@ const HistorySection: React.FC<HistorySectionProps> = ({
                   }
               }
 
+              setSubmittedSearch(input);
               setSearchResults(allClips);
               onAddClip(allClips);
           }
       } catch (e: any) {
-          console.error("Search/Import failed", e);
-          alert("Failed to process request. Check ID/Connection.");
+          if (!isUUID && searchMetadata) {
+              console.warn("Suno API search failed; showing cached library results only.", e);
+              setSubmittedSearch(input);
+              setSearchResults([]);
+          } else {
+              console.error("Search/Import failed", e);
+              setSearchError("Failed to process request. Check clip ID or Suno API connection.");
+          }
       } finally {
           setIsSearching(false);
       }
@@ -242,17 +311,60 @@ const HistorySection: React.FC<HistorySectionProps> = ({
 
   const handleClearSearch = () => {
       setSearchText('');
+      setSubmittedSearch('');
       setSearchResults(null);
+      setSearchError(null);
   };
 
-  const displayList = (searchText && searchResults) ? searchResults : sortedClips;
+  const historyById = useMemo(() => {
+      return new Map(history.map(c => [c.id, c]));
+  }, [history]);
+
+  const combinedSearchResults = useMemo(() => {
+      if (searchResults === null) return null;
+
+      const resolvedApiResults = searchResults.map(c => historyById.get(c.id) || c);
+      if (!searchMetadata) return resolvedApiResults;
+
+      const query = (submittedSearch || searchText).trim();
+      if (!query) return resolvedApiResults;
+
+      const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(query);
+      if (isUUID) return resolvedApiResults;
+
+      const byId = new Map<string, SunoClip>();
+
+      // 1. Suno API title search results
+      resolvedApiResults.forEach(clip => {
+          byId.set(clip.id, clip);
+      });
+
+      // 2. Locally cached title matches in current workspace view
+      sortedClips.forEach(clip => {
+          if (!byId.has(clip.id) && matchesClipTitle(clip, query)) {
+              byId.set(clip.id, clip);
+          }
+      });
+
+      // 3. Locally cached metadata matches (lyrics, style, tags, key, BPM, model, etc.)
+      sortedClips.forEach(clip => {
+          if (!byId.has(clip.id) && matchesClipMetadata(clip, query)) {
+              byId.set(clip.id, clip);
+          }
+      });
+
+      return Array.from(byId.values());
+  }, [searchResults, historyById, searchMetadata, submittedSearch, searchText, sortedClips]);
+
+  const isShowingSearchResults = !!(searchText.trim() && combinedSearchResults !== null);
+  const displayList = isShowingSearchResults ? combinedSearchResults! : sortedClips;
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
         <HistoryToolbar 
             count={sortedClips.length}
             searchText={searchText}
-            setSearchText={setSearchText}
+            setSearchText={handleSearchTextChange}
             onAction={handleSearchOrImport}
             isActionLoading={isSearching}
             onFetchHistory={onFetchHistory}
@@ -261,7 +373,11 @@ const HistorySection: React.FC<HistorySectionProps> = ({
             limit={limit}
             setLimit={setLimit}
             onClearSearch={handleClearSearch}
-            isShowingSearchResults={!!(searchText && searchResults)}
+            isShowingSearchResults={isShowingSearchResults}
+            activeSearchQuery={submittedSearch}
+            searchResultCount={displayList.length}
+            searchMetadata={searchMetadata}
+            onSearchMetadataChange={setSearchMetadata}
             workspaces={workspaces}
             selectedWorkspaceId={selectedWorkspaceId}
             onSelectWorkspace={onSelectWorkspace}
@@ -271,6 +387,20 @@ const HistorySection: React.FC<HistorySectionProps> = ({
             onClipSortChange={setClipSort}
             workspaceCounts={workspaceCounts}
         />
+
+        {searchError && (
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-200 text-xs">
+                <span>{searchError}</span>
+                <button
+                    type="button"
+                    onClick={() => setSearchError(null)}
+                    className="text-red-300 hover:text-white transition-colors cursor-pointer shrink-0"
+                    aria-label="Dismiss error"
+                >
+                    ✕
+                </button>
+            </div>
+        )}
         
         {displayList.length === 0 ? (
              <div className="text-center py-20 bg-slate-800/30 rounded-xl border-2 border-dashed border-slate-700 flex flex-col items-center justify-center p-6">
@@ -290,15 +420,17 @@ const HistorySection: React.FC<HistorySectionProps> = ({
                 ) : (
                     <>
                         <p className="text-slate-400 font-medium mb-1">
-                            {searchText && searchResults 
+                            {isShowingSearchResults 
                                 ? "No results found for search." 
                                 : selectedWorkspaceId === 'drafts'
                                     ? "No drafts found. Generate lyrics in the Architect tab to create prompt drafts."
                                     : `No tracks found in ${workspaceNameMap.get(selectedWorkspaceId) || 'this workspace'}.`}
                         </p>
                         <p className="text-xs text-slate-500">
-                            {searchText && searchResults 
-                                ? "Try a different keyword or paste a clip UUID." 
+                            {isShowingSearchResults 
+                                ? (searchMetadata
+                                    ? "Try a different keyword, fetch more tracks to cache their metadata, or paste a clip UUID."
+                                    : "Try a different keyword, enable 'Search metadata' to search cached lyrics & styles, or paste a clip UUID.")
                                 : selectedWorkspaceId === 'drafts'
                                     ? "Drafts are preserved locally in your browser's IndexedDB."
                                     : "Click 'Fetch' in the toolbar or below to pull items from Suno into this workspace."}

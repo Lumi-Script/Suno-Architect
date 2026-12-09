@@ -14,6 +14,10 @@ interface HistoryToolbarProps {
   setLimit: (limit: number | 'all') => void;
   onClearSearch: () => void;
   isShowingSearchResults: boolean;
+  activeSearchQuery?: string;
+  searchResultCount?: number;
+  searchMetadata?: boolean;
+  onSearchMetadataChange?: (enabled: boolean) => void;
   workspaces?: SunoWorkspace[];
   selectedWorkspaceId?: string;
   onSelectWorkspace?: (id: string) => void;
@@ -37,6 +41,10 @@ const HistoryToolbar: React.FC<HistoryToolbarProps> = ({
     setLimit, 
     onClearSearch, 
     isShowingSearchResults = false,
+    activeSearchQuery = '',
+    searchResultCount = 0,
+    searchMetadata = false,
+    onSearchMetadataChange,
     workspaces = [],
     selectedWorkspaceId = 'all',
     onSelectWorkspace,
@@ -88,7 +96,7 @@ const HistoryToolbar: React.FC<HistoryToolbarProps> = ({
   }, [selectedWorkspaceId, workspaces]);
 
   return (
-    <div className="flex flex-col gap-4 bg-slate-800/60 p-4 rounded-xl border border-slate-700/60 backdrop-blur-md shadow-lg">
+    <div className="relative z-20 flex flex-col gap-4 bg-slate-800/60 p-4 rounded-xl border border-slate-700/60 backdrop-blur-md shadow-lg">
         {/* Top Row: Title, active workspace info, and quick search */}
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
             <div className="flex-shrink-0">
@@ -112,35 +120,80 @@ const HistoryToolbar: React.FC<HistoryToolbarProps> = ({
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
                     {isShowingSearchResults 
-                        ? `Showing results for "${searchText}"` 
+                        ? `Showing ${searchResultCount} result${searchResultCount === 1 ? '' : 's'} for "${activeSearchQuery || searchText}"${searchMetadata ? ' (titles & cached metadata)' : ''}` 
                         : "Filter by workspace, organize Suno clips, and route new generations."}
                 </p>
             </div>
             
             {/* Search / Import Bar */}
-            <div className="flex gap-2 w-full lg:w-auto items-center">
-                <div className="relative flex-grow lg:w-72">
-                    <input 
-                        type="text" 
-                        value={searchText}
-                        onChange={(e) => setSearchText(e.target.value)}
-                        onKeyDown={handleKeyDown}
-                        placeholder="Search songs or paste Suno UUID..."
-                        className="bg-slate-950 border border-slate-700 text-white text-xs rounded-lg pl-8 pr-3 py-2 focus:ring-1 focus:ring-purple-500 outline-none w-full"
-                    />
-                    <div className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3.5 h-3.5">
-                            <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clipRule="evenodd" />
-                        </svg>
+            <div className="flex flex-col sm:flex-row gap-2.5 w-full lg:w-auto sm:items-center">
+                <div className="flex gap-2 w-full sm:w-auto items-center">
+                    <div className="relative flex-grow lg:w-72">
+                        <input 
+                            type="text" 
+                            value={searchText}
+                            onChange={(e) => setSearchText(e.target.value)}
+                            onKeyDown={handleKeyDown}
+                            placeholder={searchMetadata ? "Search titles, lyrics, style, or UUID..." : "Search songs or paste Suno UUID..."}
+                            className="bg-slate-950 border border-slate-700 text-white text-xs rounded-lg pl-8 pr-3 py-2 focus:ring-1 focus:ring-purple-500 outline-none w-full"
+                        />
+                        <div className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3.5 h-3.5">
+                                <path fillRule="evenodd" d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z" clipRule="evenodd" />
+                            </svg>
+                        </div>
                     </div>
+                    <button 
+                        onClick={onAction}
+                        disabled={isActionLoading || !searchText.trim()}
+                        className="px-3 py-2 bg-slate-800 hover:bg-purple-600 disabled:opacity-50 disabled:hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-colors border border-slate-700 whitespace-nowrap cursor-pointer"
+                    >
+                        {isActionLoading ? '...' : 'Add / Search'}
+                    </button>
                 </div>
-                <button 
-                    onClick={onAction}
-                    disabled={isActionLoading || !searchText.trim()}
-                    className="px-3 py-2 bg-slate-800 hover:bg-purple-600 text-white text-xs font-bold rounded-lg transition-colors border border-slate-700 whitespace-nowrap"
-                >
-                    {isActionLoading ? '...' : 'Add / Search'}
-                </button>
+
+                {/* Search Metadata Togglebox + Tooltip */}
+                {onSearchMetadataChange && (
+                    <div className="flex items-center gap-1.5 bg-slate-900/70 border border-slate-700/80 px-2.5 py-1.5 rounded-lg self-start sm:self-auto shrink-0">
+                        <label htmlFor="history-search-metadata-toggle" className="inline-flex items-center gap-2 cursor-pointer select-none">
+                            <span className="relative inline-flex items-center">
+                                <input
+                                    id="history-search-metadata-toggle"
+                                    type="checkbox"
+                                    className="sr-only peer"
+                                    checked={searchMetadata}
+                                    onChange={(e) => onSearchMetadataChange(e.target.checked)}
+                                />
+                                <span className="relative inline-block w-8 h-4 bg-slate-700 peer-focus-visible:ring-2 peer-focus-visible:ring-purple-500 rounded-full peer peer-checked:after:translate-x-4 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-purple-600"></span>
+                            </span>
+                            <span className={`text-xs font-medium whitespace-nowrap transition-colors ${searchMetadata ? 'text-purple-300' : 'text-slate-300 hover:text-white'}`}>
+                                Search metadata
+                            </span>
+                        </label>
+
+                        {/* Question Mark Tooltip */}
+                        <div className="relative group/tooltip inline-flex items-center">
+                            <button
+                                type="button"
+                                aria-label="About metadata search"
+                                aria-describedby="history-search-metadata-tooltip"
+                                className="w-4 h-4 rounded-full bg-slate-800 hover:bg-purple-600/40 text-slate-400 hover:text-purple-200 border border-slate-600 hover:border-purple-500/60 text-[10px] font-bold inline-flex items-center justify-center transition-colors cursor-help focus:outline-none focus:ring-1 focus:ring-purple-500"
+                            >
+                                ?
+                            </button>
+                            <div
+                                id="history-search-metadata-tooltip"
+                                role="tooltip"
+                                className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-64 p-2.5 rounded-lg bg-slate-950/95 border border-slate-700 text-[11px] leading-relaxed text-slate-200 shadow-2xl opacity-0 invisible group-hover/tooltip:opacity-100 group-hover/tooltip:visible group-focus-within/tooltip:opacity-100 group-focus-within/tooltip:visible transition-all duration-150 pointer-events-none z-50"
+                            >
+                                <p className="font-semibold text-purple-300 mb-1">Search Cached Metadata</p>
+                                <p className="text-slate-300">
+                                    Searches locally cached metadata (such as lyrics, style tags, negative tags, key, BPM, and model) alongside song titles. Only tracks already fetched or saved in your library have cached metadata available.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         </div>
 
