@@ -1,8 +1,8 @@
 import { SunoLibrary, LyricalConstraints } from "./types";
 
 export const BASE_SUNO_MODELS = [
-  { label: "v6.1, value "chirp-junco" },
-  { label: "v6.1-wild, value "chirp-junco-wild" },
+  { label: "v6.1, value: "chirp-junco" },
+  { label: "v6.1-wild, value: "chirp-junco-wild" },
   { label: "V6", value: "chirp-hawk" },
   { label: "V6-wild", value: "chirp-hawk-wild" },
   { label: "V6 Mini", value: "chirp-goose" }
