@@ -1,6 +1,8 @@
 import { SunoLibrary, LyricalConstraints } from "./types";
 
 export const BASE_SUNO_MODELS = [
+  { label: "v6.1, value "chirp-junco" },
+  { label: "v6.1-wild, value "chirp-junco-wild" },
   { label: "V6", value: "chirp-hawk" },
   { label: "V6-wild", value: "chirp-hawk-wild" },
   { label: "V6 Mini", value: "chirp-goose" }
@@ -27,7 +29,9 @@ export const getCombinedSunoModels = (custom?: Array<{ label: string; value: str
 export const SUNO_MODEL_MAPPINGS = getCombinedSunoModels();
 
 export const GEMINI_MODEL_MAPPINGS = [
-  { label: "Gemini 4 Argon", value: "gemini-4-argon" },
+  { label: "Gemini 4 Carbon", value: "gemini-4-carbon" },
+  { label: "Gemini 4 Neon", value: "gemini-4-neon" },
+  { label: "Gemini 4 Hyroden", value: "gemini-4-hydrogen" },
   { label: "Gemini 3.8 Flash", value: "gemini-3.8-flash" },
   { label: "Gemini 3.6 Flash", value: "gemini-3.6-flash" },
   { label: "Gemini 3.5 Flash-Lite", value: "gemini-3.5-flash-lite" },
