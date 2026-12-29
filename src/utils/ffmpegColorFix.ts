@@ -41,5 +41,5 @@ export const fixVideoColors = async (buffer: ArrayBuffer, format: 'mp4' | 'webm'
     }
 
     const data = await ffmpeg.readFile(outputName);
-    return (data as Uint8Array).buffer;
+    return (data as Uint8Array).slice().buffer;
 };

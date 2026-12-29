@@ -77,7 +77,7 @@ export interface AlignedWord {
   start_s: number;
   end_s: number;
   success: boolean;
-  p_align: number;
+  p_align?: number;
 }
 
 export interface AlignedLyricWord {

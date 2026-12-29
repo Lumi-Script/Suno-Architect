@@ -24,7 +24,7 @@ export const performOfflineRender = async (
         qualitySettings?: VisualizerQualitySettings;
     },
     onProgress: (progress: number) => void,
-    onRenderFrame: (ctx: CanvasRenderingContext2D, time: number, data: Uint8Array | Float32Array, frameDeltaSec?: number) => void
+    onRenderFrame: (ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, time: number, data: Uint8Array | Float32Array, frameDeltaSec?: number) => void
 ) => {
     return new Promise<void>(async (resolve, reject) => {
         try {

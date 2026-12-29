@@ -251,8 +251,8 @@ self.onmessage = async (e) => {
         if (type === 'FINALIZE') {
             await output.finalize();
             
-            if (fallbackTarget) {
-                self.postMessage({ type: 'DONE', buffer: fallbackTarget.buffer }, [fallbackTarget.buffer]);
+            if (fallbackTarget && fallbackTarget.buffer) {
+                self.postMessage({ type: 'DONE', buffer: fallbackTarget.buffer }, { transfer: [fallbackTarget.buffer] });
             } else {
                 self.postMessage({ type: 'DONE' });
             }

@@ -36,11 +36,12 @@ const InputSection: React.FC<InputSectionProps> = ({ onGenerate, isLoading, apiK
       (Array.from(files) as File[]).forEach(file => {
         const reader = new FileReader();
         reader.onload = (event) => {
-          if (event.target?.result) {
+          const result = event.target?.result;
+          if (result) {
             setSelectedFiles(prev => [...prev, {
               name: file.name,
               mimeType: file.type,
-              data: event.target.result as string
+              data: result as string
             }]);
           }
         };

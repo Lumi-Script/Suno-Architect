@@ -1,8 +1,10 @@
 
 import React from 'react';
 import { ParsedSunoOutput } from '../../types';
+import { CAPTCHA_REQUIRED_ERROR } from '../../services/sunoGenApi';
 import CopyButton from '../Header/CopyButton';
 import CleanLyricsToggle from '../CleanLyricsToggle';
+import { CAPTCHA_CAPTURE_SCRIPT } from './CaptchaTokenPanel';
 
 interface TrackCardProps {
   data: ParsedSunoOutput;
@@ -14,6 +16,8 @@ interface TrackCardProps {
   onEdit: () => void;
   cleanLyrics: boolean;
   onCleanLyricsChange: (checked: boolean) => void;
+  captchaToken?: string;
+  onCaptchaTokenChange?: (token: string) => void;
 }
 
 const TrackCard: React.FC<TrackCardProps> = ({ 
@@ -25,7 +29,9 @@ const TrackCard: React.FC<TrackCardProps> = ({
     onSync, 
     onEdit,
     cleanLyrics,
-    onCleanLyricsChange
+    onCleanLyricsChange,
+    captchaToken = '',
+    onCaptchaTokenChange
 }) => {
   const metaItemsCount = [data.title, data.style, data.excludeStyles, data.advancedParams].filter(Boolean).length;
   const gridClass = metaItemsCount >= 4 
@@ -154,8 +160,30 @@ const TrackCard: React.FC<TrackCardProps> = ({
                 </div>
                 <div className="p-4 bg-slate-900/30">
                     {status.error && (
-                        <div className="mb-4 p-2 bg-red-500/20 text-red-300 text-xs rounded border border-red-500/30">
-                            <strong>Sync Error:</strong> {status.error}
+                        <div className="mb-4 p-3 bg-red-500/20 text-red-300 text-xs rounded-lg border border-red-500/30 space-y-2.5">
+                            <div>
+                                <strong>Sync Error:</strong> {status.error}
+                            </div>
+                            {status.error === CAPTCHA_REQUIRED_ERROR && onCaptchaTokenChange && (
+                                <div className="pt-2 border-t border-red-500/20 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                                    <CopyButton text={CAPTCHA_CAPTURE_SCRIPT} label="Copy Capture Script" />
+                                    <input
+                                        type="text"
+                                        value={captchaToken}
+                                        onChange={(e) => onCaptchaTokenChange(e.target.value)}
+                                        placeholder="Or paste captured hCaptcha token..."
+                                        className="flex-1 bg-slate-950/80 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={onSync}
+                                        disabled={status.loading || !captchaToken.trim()}
+                                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-pink-700/80 hover:bg-pink-600 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white border border-pink-600/60 disabled:border-slate-700 transition-colors whitespace-nowrap"
+                                    >
+                                        Sync with Token
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     )}
                     <div className="max-h-[400px] overflow-y-auto custom-scrollbar">

@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { ParsedSunoOutput, AlignedWord, FileContext, VertexPriority } from "../types";
 import { GET_STRICT_OUTPUT_SUFFIX } from "../constants";
 
@@ -204,7 +204,7 @@ export const generateSunoPrompt = async (
         systemInstruction: finalSystemInstruction,
         temperature: 1.0,
         thinkingConfig: {
-          thinkingLevel: "LOW"
+          thinkingLevel: ThinkingLevel.LOW
         },
       },
     }));

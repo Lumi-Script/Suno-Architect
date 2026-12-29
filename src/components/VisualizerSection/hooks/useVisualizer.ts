@@ -129,7 +129,7 @@ export const useVisualizer = (
     const audioContextRef = useRef<AudioContext | null>(null);
     const analyserRef = useRef<AnalyserNode | null>(null);
     const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
-    const dataArrayRef = useRef<Uint8Array | null>(null);
+    const dataArrayRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
 
     // Smoothing Refs
     const smoothLineIdxRef = useRef(0);
@@ -489,7 +489,7 @@ export const useVisualizer = (
 
     // --- DRAWING LOGIC ---
     const renderFrame = (
-        ctx: CanvasRenderingContext2D,
+        ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
         width: number,
         height: number,
         time: number,

@@ -20,7 +20,7 @@ export const formatTime = (seconds: number) => {
 };
 
 export const drawCover = (
-    ctx: CanvasRenderingContext2D, 
+    ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, 
     img: CanvasImageSource | HTMLVideoElement | HTMLImageElement, 
     w: number, 
     h: number,
@@ -46,7 +46,7 @@ export const drawCover = (
     ctx.drawImage(img, startX, startY, drawW, drawH);
 };
 
-const drawRadialBar = (ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, h: number, angle: number) => {
+const drawRadialBar = (ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, cx: number, cy: number, r: number, h: number, angle: number) => {
     const x1 = cx + Math.cos(angle) * r;
     const y1 = cy + Math.sin(angle) * r;
     const x2 = cx + Math.cos(angle) * (r + h);
@@ -59,7 +59,7 @@ const drawRadialBar = (ctx: CanvasRenderingContext2D, cx: number, cy: number, r:
 };
 
 export const drawQt6Visualizer = (
-    ctx: CanvasRenderingContext2D, 
+    ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, 
     width: number, 
     height: number, 
     data: Uint8Array | Float32Array, 
@@ -274,7 +274,7 @@ export const drawQt6Visualizer = (
 };
 
 export const drawScrollingLyrics = (
-    ctx: CanvasRenderingContext2D,
+    ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
     width: number,
     height: number,
     time: number,

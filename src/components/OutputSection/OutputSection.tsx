@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { ParsedSunoOutput, PromptSettings, SunoWorkspace } from '../../types';
-import { triggerSunoGeneration, createSunoPlaylist, updateSunoPlaylistClips } from '../../services/sunoGenApi';
+import { triggerSunoGeneration, createSunoPlaylist, updateSunoPlaylistClips, CAPTCHA_REQUIRED_ERROR } from '../../services/sunoGenApi';
 import EditSongModal from '../HistorySection/EditSongModal';
 import AlbumHeader from './AlbumHeader';
 import TrackCard from './TrackCard';
+import CaptchaTokenPanel from './CaptchaTokenPanel';
 import CleanLyricsToggle from '../CleanLyricsToggle';
 
 interface OutputSectionProps {
@@ -34,6 +35,8 @@ const OutputSection: React.FC<OutputSectionProps> = ({
   const [cleanLyricsToggles, setCleanLyricsToggles] = useState<Record<number, boolean>>({});
   const [masterCleanLyrics, setMasterCleanLyrics] = useState(true);
   const [createPlaylist, setCreatePlaylist] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaRequired, setCaptchaRequired] = useState(false);
   
   // Editing State
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
@@ -70,25 +73,48 @@ const OutputSection: React.FC<OutputSectionProps> = ({
     setCleanLyricsToggles(prev => ({ ...prev, [index]: checked }));
   };
 
-  const handleSyncTrack = async (data: ParsedSunoOutput, index: number) => {
+  const handleSyncTrack = async (
+    data: ParsedSunoOutput,
+    index: number,
+    tokenOverride?: string,
+    onError?: (message: string) => void
+  ) => {
     if (!sunoCookie) return null;
     
     setSyncStatuses(prev => ({ ...prev, [index]: { loading: true } }));
     const shouldClean = cleanLyricsToggles[index] !== false;
+    const activeToken = tokenOverride !== undefined ? tokenOverride : captchaToken;
     
     try {
         const pId = promptSettings?.includeVoice 
             ? (promptSettings.personaUUID || promptSettings.personaId) 
             : undefined;
         const aWeight = promptSettings?.includeVoice ? promptSettings.audioWeight : undefined;
-        const result = await triggerSunoGeneration(data, sunoCookie, sunoModel, pId, aWeight, targetWorkspaceId);
+        const result = await triggerSunoGeneration(
+            data,
+            sunoCookie,
+            sunoModel,
+            pId,
+            aWeight,
+            targetWorkspaceId,
+            activeToken
+        );
         setSyncStatuses(prev => ({ ...prev, [index]: { loading: false, success: true } }));
+        setCaptchaRequired(false);
+        if (activeToken.trim()) {
+            setCaptchaToken('');
+        }
         if (onSyncSuccess) {
             onSyncSuccess(result, data, shouldClean, targetWorkspaceId);
         }
         return result;
     } catch (err: any) {
-        setSyncStatuses(prev => ({ ...prev, [index]: { loading: false, error: err.message || "Failed" } }));
+        const message = err.message || "Failed";
+        if (message === CAPTCHA_REQUIRED_ERROR) {
+            setCaptchaRequired(true);
+        }
+        setSyncStatuses(prev => ({ ...prev, [index]: { loading: false, error: message } }));
+        onError?.(message);
         return null;
     }
   };
@@ -114,6 +140,8 @@ const OutputSection: React.FC<OutputSectionProps> = ({
         }
     }
 
+    let pendingToken = captchaToken.trim();
+
     // Process sequentially to avoid heavy rate limiting or context mixing
     for (let i = 0; i < results.length; i++) {
         const track = results[i];
@@ -121,9 +149,23 @@ const OutputSection: React.FC<OutputSectionProps> = ({
         if (syncStatuses[i]?.success && !syncStatuses[i]?.clipIds) continue;
         
         let clipsToUse = syncStatuses[i]?.clipIds;
+        let hitCaptchaError = false;
         
         if (!syncStatuses[i]?.success) {
-            const result = await handleSyncTrack(track, i);
+            const result = await handleSyncTrack(track, i, pendingToken, (msg) => {
+                if (msg === CAPTCHA_REQUIRED_ERROR) {
+                    hitCaptchaError = true;
+                }
+            });
+
+            if (hitCaptchaError) {
+                break;
+            }
+
+            if (result && pendingToken) {
+                pendingToken = '';
+            }
+
             let actualClips: any[] = [];
             
             if (result && Array.isArray(result.clips)) {
@@ -209,6 +251,14 @@ const OutputSection: React.FC<OutputSectionProps> = ({
           )
       )}
 
+      {sunoCookie && (
+          <CaptchaTokenPanel
+              captchaToken={captchaToken}
+              onCaptchaTokenChange={setCaptchaToken}
+              captchaRequired={captchaRequired}
+          />
+      )}
+
       {results.map((data, index) => {
           const status = syncStatuses[index] || { loading: false, success: false, error: undefined };
           return (
@@ -223,6 +273,8 @@ const OutputSection: React.FC<OutputSectionProps> = ({
                 onEdit={() => setEditingIndex(index)}
                 cleanLyrics={cleanLyricsToggles[index] !== false}
                 onCleanLyricsChange={(checked) => handleTrackToggleChange(index, checked)}
+                captchaToken={captchaToken}
+                onCaptchaTokenChange={setCaptchaToken}
             />
           );
       })}

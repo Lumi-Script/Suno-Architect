@@ -1,5 +1,49 @@
 import { ParsedSunoOutput } from "../types";
 import { SUNO_MODEL_MAPPINGS } from "../constants";
+import { formatAuthHeader } from "./sunoApi";
+
+export const CAPTCHA_REQUIRED_ERROR = "Captcha required - generate a track on Suno";
+
+const parseSunoErrorResponse = async (response: Response): Promise<string> => {
+  const errorText = await response.text();
+  let errorMessage = `Status ${response.status}`;
+
+  try {
+    const jsonErr = JSON.parse(errorText);
+    if (jsonErr.detail) errorMessage = jsonErr.detail;
+    if (jsonErr.message) errorMessage = jsonErr.message;
+    if (jsonErr.error) errorMessage = jsonErr.error;
+  } catch (e) {
+    // Fallback if not JSON
+    const cleanText = errorText.replace(/<[^>]*>?/gm, '').substring(0, 200);
+    if (cleanText) errorMessage = cleanText;
+  }
+
+  return errorMessage;
+};
+
+export const checkSunoCaptcha = async (cookie: string): Promise<boolean> => {
+  if (!cookie) {
+    throw new Error("Suno Cookie/Token is missing.");
+  }
+
+  const CHECK_ENDPOINT = "/api/c/check";
+  const headers = formatAuthHeader(cookie);
+
+  const response = await fetch(CHECK_ENDPOINT, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ ctype: "generation" }),
+  });
+
+  if (!response.ok) {
+    const errorMessage = await parseSunoErrorResponse(response);
+    throw new Error(`Suno API Failed: ${errorMessage}`);
+  }
+
+  const data = await response.json();
+  return data?.required === true || String(data?.required).toLowerCase() === "true";
+};
 
 export const triggerSunoGeneration = async (
   data: ParsedSunoOutput, 
@@ -7,10 +51,25 @@ export const triggerSunoGeneration = async (
   model: string = SUNO_MODEL_MAPPINGS[0]?.value || "chirp-hawk",
   personaId?: string,
   audioWeight?: number,
-  workspaceId?: string
+  workspaceId?: string,
+  captchaToken?: string
 ): Promise<any> => {
   if (!cookie) {
     throw new Error("Suno Cookie/Token is missing.");
+  }
+
+  let cleanedCaptchaToken = (captchaToken || "").trim();
+  if (
+    (cleanedCaptchaToken.startsWith('"') && cleanedCaptchaToken.endsWith('"')) ||
+    (cleanedCaptchaToken.startsWith("'") && cleanedCaptchaToken.endsWith("'"))
+  ) {
+    cleanedCaptchaToken = cleanedCaptchaToken.slice(1, -1).trim();
+  }
+
+  // Run /api/c/check preflight before calling generation endpoint
+  const captchaRequired = await checkSunoCaptcha(cookie);
+  if (captchaRequired && !cleanedCaptchaToken) {
+    throw new Error(CAPTCHA_REQUIRED_ERROR);
   }
 
   // Use the proxy endpoint to avoid CORS issues and manage headers
@@ -49,6 +108,7 @@ export const triggerSunoGeneration = async (
     continue_clip_id: null,
     continue_at: null,
     generation_type: "TEXT",
+    token: captchaRequired ? cleanedCaptchaToken : null,
     ...(workspaceId && workspaceId !== 'default' && workspaceId !== 'drafts' ? { project_id: workspaceId } : {}),
     ...(resolvedPersonaId ? { 
         persona_id: resolvedPersonaId, 
@@ -72,21 +132,7 @@ export const triggerSunoGeneration = async (
   };
 
   try {
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-
-    // Handle Authentication
-    const trimmedCookie = cookie.trim();
-    
-    // Check if it's a Bearer token (JWT usually starts with ey...)
-    if (trimmedCookie.startsWith("ey")) {
-        headers["Authorization"] = `Bearer ${trimmedCookie}`;
-    } else {
-        // If it's not a Bearer token (e.g. session cookie), send as X-Suno-Cookie
-        // The proxy will convert this to the Cookie header
-        headers["X-Suno-Cookie"] = trimmedCookie;
-    }
+    const headers = formatAuthHeader(cookie);
 
     const response = await fetch(API_ENDPOINT, {
       method: "POST",
@@ -95,19 +141,7 @@ export const triggerSunoGeneration = async (
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      let errorMessage = `Status ${response.status}`;
-      
-      try {
-          const jsonErr = JSON.parse(errorText);
-          if (jsonErr.detail) errorMessage = jsonErr.detail;
-          if (jsonErr.message) errorMessage = jsonErr.message;
-          if (jsonErr.error) errorMessage = jsonErr.error;
-      } catch (e) {
-          // Fallback if not JSON
-          const cleanText = errorText.replace(/<[^>]*>?/gm, '').substring(0, 200);
-          if (cleanText) errorMessage = cleanText;
-      }
+      const errorMessage = await parseSunoErrorResponse(response);
       throw new Error(`Suno API Failed: ${errorMessage}`);
     }
 
